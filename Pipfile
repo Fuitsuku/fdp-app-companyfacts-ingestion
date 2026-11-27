@@ -6,6 +6,7 @@ name = "pypi"
 [packages]
 dotenv = "*"
 requests = "*"
+pandas = "*"
 
 [dev-packages]
 

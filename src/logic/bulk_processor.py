@@ -1,20 +1,44 @@
 import json
 import gzip
+import pandas as pd
 from datetime import datetime, timezone
 from zipfile import ZipFile
 from pathlib import Path
 
 class BulkProcessor():
+    col_names = ["Company Name", "Form Type", "CIK", "Date Filed", "URL"]
+    col_dims = [(0, 62), (62, 79), (79, 91), (91, 103), (103, 180)]
+    forms_that_update_companyfacts = ["10-K", "10-Q", "8-K", "20-F", "40-F", "6-K"]
+    col_dtypes = {0: str, 1: str, 2: str, 3:str}
+    
     def __init__(self, files_per_batch: int = 100):
         self.files_per_batch = files_per_batch
 
-    def determine_delta(self) -> list[str]:
+    def determine_delta(self, output_dir: str, daily_index_name: str) -> list[str]:
         """Determines which CIKs published new company facts today.
+        Args:
+            output_dir str:
+            daily_index_name str:
+        Returns:
+            ciks_to_check list[str]: 
         """
-        pass
-        # return ciks -> used for convert_bulk_to_jsonl()
+        out_path = Path(output_dir)
 
-    def convert_bulk_to_jsonl(self, zipped_bulk_path: str, output_dir: str, ciks: list[str] = []) -> None:
+        with open(out_path / daily_index_name, "r") as f:
+            df = pd.read_fwf(
+                f,
+                colspecs=self.col_dims,
+                names=self.col_names,
+                dtype=self.col_dtypes,
+                skiprows=10 # First 10 lines are a header
+            ) 
+
+        ciks_to_check = df[ df["Form Type"].isin(self.forms_that_update_companyfacts) ]["CIK"].drop_duplicates().tolist()
+        for item in ciks_to_check[0:2]:
+            print(type(item))
+        return ciks_to_check
+
+    def convert_bulk_to_jsonl(self, output_dir: str, zipped_bulk_name: str, ciks: list[str] = []) -> None:
         """Compresses bulk json files into .json.gz file. If no ciks are specified, backfills all companies.
 
         Args:
@@ -29,7 +53,7 @@ class BulkProcessor():
         out_path = Path(output_dir)
         out_path.mkdir(parents=True, exist_ok=True)
         
-        with ZipFile(zipped_bulk_path, "r") as zf:
+        with ZipFile(out_path / zipped_bulk_name, "r") as zf:
             matched_files = []
 
             if len(padded_ciks) > 0:
