@@ -4,9 +4,10 @@ verify_ssl = true
 name = "pypi"
 
 [packages]
-dotenv = "*"
 requests = "*"
 pandas = "*"
+dotenv = "*"
+google-cloud-storage = "*"
 
 [dev-packages]
 

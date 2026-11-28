@@ -30,6 +30,7 @@ class CompanyFactsManager():
         accept = {"Accept" : "application/zip"}
         with self.session.get(self.bulk_url, stream=True) as response:
             if response.status_code in (403, 404):
+                print(f"{response.status_code} Status Code: Weekend or Federal Holiday")
                 return False # Weekend or federal holiday
             response.raise_for_status()
 
@@ -53,6 +54,7 @@ class CompanyFactsManager():
 
         with self.session.get(url, stream=True) as response:
             if response.status_code in (403, 404):
+                print(f"{response.status_code} Status Code: No changes found today")
                 return False # No changes found today
             response.raise_for_status()
 

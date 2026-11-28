@@ -10,8 +10,9 @@ class BulkProcessor():
     col_dims = [(0, 62), (62, 79), (79, 91), (91, 103), (103, 180)]
     forms_that_update_companyfacts = ["10-K", "10-Q", "8-K", "20-F", "40-F", "6-K"]
     col_dtypes = {0: str, 1: str, 2: str, 3:str}
-    
-    def __init__(self, files_per_batch: int = 100):
+
+    # TODO: Figure out an optimal batch size
+    def __init__(self, files_per_batch: int = 250):
         self.files_per_batch = files_per_batch
 
     def determine_delta(self, output_dir: str, daily_index_name: str) -> list[str]:
