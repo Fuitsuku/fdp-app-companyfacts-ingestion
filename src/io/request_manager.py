@@ -1,5 +1,5 @@
-import requests
-import shutil
+import httpx
+from typing import Iterator
 from pathlib import Path
 from datetime import datetime
 
@@ -13,10 +13,9 @@ class CompanyFactsManager():
         self.quarter = (today.month - 1) // 3 + 1
         self.header = {"User-Agent" : user_agent}
 
-        self.session = requests.session()
-        self.session.headers.update(self.header)
+        self.client = httpx.Client(headers=self.header)
 
-    def get_bulk_companyfacts(self, output_dir: str, bulk_name: str) -> bool:
+    def get_bulk_companyfacts(self) -> Iterator[bytes]:
         """Fetches SEC EDGAR company facts history for all companies.
         Args:
             save_path str: Path to where the company fact zip should be saved.
@@ -24,20 +23,14 @@ class CompanyFactsManager():
             bool: Fetch status.
         
         """
-        out_path = Path(output_dir)
-        out_path.mkdir(parents=True, exist_ok=True)
-
-        accept = {"Accept" : "application/zip"}
-        with self.session.get(self.bulk_url, stream=True) as response:
+        with self.client.stream("GET", self.bulk_url) as response:
             if response.status_code in (403, 404):
                 print(f"{response.status_code} Status Code: Weekend or Federal Holiday")
                 return False # Weekend or federal holiday
             response.raise_for_status()
 
-            with open(out_path / bulk_name, "wb") as out_file:
-                shutil.copyfileobj(response.raw, out_file, length=self.chunk_size)
-
-        return True
+            for chunk in response.iter_bytes(chunk_size=self.chunk_size):
+                yield chunk
 
     def get_daily_index(self, output_dir: str, daily_index_name: str) -> bool:
         """Fetches SEC EDGAR .idx of all forms filed today.
@@ -52,7 +45,7 @@ class CompanyFactsManager():
         url = self.daily_index_url + self._get_daily_index_extension()
         response = self.session.get(url)
 
-        with self.session.get(url, stream=True) as response:
+        with self.client.get(url, stream=True) as response:
             if response.status_code in (403, 404):
                 print(f"{response.status_code} Status Code: No changes found today")
                 return False # No changes found today

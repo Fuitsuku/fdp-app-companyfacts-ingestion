@@ -8,7 +8,7 @@ from src.io.file_manager import CloudStorageManager
 def load_environment_variables() -> dict:
     load_dotenv()
 
-    required_variables = ["USER_AGENT", "ZIPPED_BULK_NAME", "DAILY_INDEX_NAME", "OUTPUT_DIR", "BUCKET_NAME", "PROJECT_ID"]
+    required_variables = ["USER_AGENT", "DAILY_INDEX_NAME", "OUTPUT_DIR", "BUCKET_NAME", "PROJECT_ID"]
 
     for variable in required_variables:
         if not os.getenv(variable):
@@ -30,68 +30,33 @@ def main():
     bulk_processor = BulkProcessor()
     file_manager = CloudStorageManager(project_id=env_vars["project_id"], bucket=env_vars["bucket_name"])
 
-    data = file_manager.list_blobs(prefix="metric_type=companyfacts/")
-    if len(data) == 0:
-        ### No history, conducting backfill
-        success = request_manager.get_bulk_companyfacts(
-            output_dir=env_vars["output_dir"], 
-            bulk_name=env_vars["bulk_name"]
-        )
-        if not success:
-            print("Bulk fetch failed.")
-            exit(1)
+    companyfacts_entries = file_manager.list_blobs(prefix="metric_type=companyfacts/")
+    if len(companyfacts_entries) == 0:
+        ciks = []
 
-        # Empty ciks array means allow all ciks through.
-        bulk_processor.convert_bulk_to_jsonl(
-            zipped_bulk_name=env_vars["bulk_name"], 
-            output_dir=env_vars["output_dir"], 
-            ciks=[]
+        print("Backfill mode: Loading all CIKs.")
+    else:
+        ciks = bulk_processor.determine_delta(
+            output_dir=env_vars["output_dir"],
+            daily_index_name=env_vars["daily_index_name"]
         )
 
-        for f in os.listdir(env_vars["output_dir"]):
-            if f.endswith(".jsonl.gz"):
-                file_manager.write_blob(
-                    output_dir=env_vars["output_dir"],
-                    source_file_name=f,
-                    destination_blob_name=f"metric_type=companyfacts/date={today.isoformat()[:10]}/{f}"
-                )
-        exit(0)
-
-    success = request_manager.get_daily_index(
-        output_dir=env_vars["output_dir"],
-        daily_index_name=env_vars["daily_index_name"]
-    )
-    if not success:
-        exit(1)
-
-    ciks = bulk_processor.determine_delta(
-        output_dir=env_vars["output_dir"],
-        daily_index_name=env_vars["daily_index_name"]
-    )
-
-    if len(ciks) == 0:
-        exit(0) # No changes in companyfacts
-
-    success = request_manager.get_bulk_companyfacts(
-        output_dir=env_vars["output_dir"], 
-        bulk_name=env_vars["bulk_name"]
-    )
-    if not success:
-        exit(1)
-
-    bulk_processor.convert_bulk_to_jsonl(
-        zipped_bulk_name=env_vars["bulk_name"], 
-        output_dir=env_vars["output_dir"], 
+        if len(ciks) == 0:
+            print("Incremental mode: CIK delta empty. No new companyfacts.")
+            exit(0)
+    
+    bulk_stream = request_manager.get_bulk_companyfacts()
+    jsonl_stream = bulk_processor.convert_bulk_to_jsonl(
+        stream=bulk_stream,
         ciks=ciks
     )
 
-    for f in os.listdir(env_vars["output_dir"]):
-            if f.endswith(".jsonl.gz"):
-                file_manager.write_blob(
-                    output_dir=env_vars["output_dir"],
-                    source_file_name=f,
-                    destination_blob_name=f"metric_type=companyfacts/date={today.isoformat()[:10]}/{f}"
-                )
+    for file_name, gz_buffer in jsonl_stream:
+        destination_blob_name=f"metric_type=companyfacts/date={today.isoformat()[:10]}/{file_name}"
+
+        gcs_uri = file_manager.write_blob_from_stream(destination_blob_name=destination_blob_name, file_contents=gz_buffer)
+        gz_buffer.close() # Flush jsonl.gz file in memory before starting next
+        print(f"Uploaded {gcs_uri}")
 
     exit(0)
 
