@@ -49,7 +49,7 @@ class CompanyFactsManager():
         with self.client.stream("GET", url=url) as response:
             if response.status_code in (403, 404):
                 print(f"{response.status_code} Status Code: No changes found today")
-                return False # No changes found today
+                return True # No changes found today
             response.raise_for_status()
 
             with open(out_path / daily_index_name, "wb") as out_file:
