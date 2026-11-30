@@ -2,7 +2,8 @@ import json
 import gzip
 import io
 import pandas as pd
-from datetime import datetime, timezone
+from pathlib import Path
+from typing import Iterator, Tuple
 from stream_unzip import stream_unzip
 
 class BulkProcessor():
@@ -35,38 +36,32 @@ class BulkProcessor():
             ) 
 
         ciks_to_check = df[ df["Form Type"].isin(self.forms_that_update_companyfacts) ]["CIK"].drop_duplicates().tolist()
-        for item in ciks_to_check[0:2]:
-            print(type(item))
         return ciks_to_check
 
-
-    # TODO: Need to refactor so that it accepts a unzip stream. I will pass the file manager as an input into the class's constructor.
-    #       It should create the jsonl file as it streams from the zip. At max, only a single jsonl.gz file should only ever be in memory.
-    def convert_bulk_to_jsonl(self, stream, ciks: list[str] = []) -> None:
-        """Compresses bulk json files into .json.gz file. If no ciks are specified, backfills all companies.
+    def convert_bulk_to_jsonl(self, stream: Iterator[bytes], ciks: list[str] = []) -> Iterator[Tuple[str, io.BytesIO]]:
+        """Takes in stream of zipped json files, transforms into jsonl.gz files, streams out with file name.
 
         Args:
-            zipped_bulk_path: The path where the zipped bulk can be found.
+            stream Iterator[bytes]: httpx.stream response yielded through python generator.
         
         Returns:
-            None
+            Iterator[str, io.BytesIO]: Yields stream of (file_name, file_contents)
         """
         batch_num = 1
-        records_in_batch = 0
+        files_in_batch = 0
 
         buffer = io.BytesIO()
         gz_file = gzip.GzipFile(fileobj=buffer, mode="wb")
         padded_ciks = self._pad_ciks(ciks)
         target_filenames = {f"{padded_cik}.json" for padded_cik in padded_ciks}
         
-        for file_name_bytes, _file_size, unzipped_chunks in stream_unzip(stream):
+        for file_name_bytes, _, unzipped_chunks in stream_unzip(stream):
             file_name = file_name_bytes.decode("utf-8")
-            if not file_name.endswith(".json"): # Skip files that are not relevant to the jsonl
+            if not file_name.endswith(".json") or (len(target_filenames) != 0 and file_name not in target_filenames): # Skip files that are not relevant to the jsonl
                 for _ in unzipped_chunks:
                     pass
                 continue
 
-            # Keep reading chunks until we have a full file
             raw_json = b"".join(unzipped_chunks)
             if not raw_json.strip():
                 continue
@@ -75,30 +70,29 @@ class BulkProcessor():
             jsonl_line = (json.dumps(parsed, separators=(",", ":")) + "\n").encode("utf-8")
 
             gz_file.write(jsonl_line)
-            record_count += 1
+            files_in_batch += 1
 
-            # try:
-            #     for idx, matched_file in enumerate(matched_files):
-            #         if idx % self.files_per_batch == 0:
-            #             if gz_file: # Needed so previous batch files are closed before starting a new batch file.
-            #                 gz_file.close()
-            #             batch_filename = out_path / f"batch_{batch_num:04d}.jsonl.gz"
-            #             gz_file = gzip.open(batch_filename, "wt", encoding="utf-8")
-            #             batch_num += 1
+            if files_in_batch == self.files_per_batch:
+                gz_file.close()
+                buffer.seek(0)
+                batch_name = f"batch_{batch_num:04d}.jsonl.gz"
+                batch_num += 1
+                files_in_batch = 0
 
-            #         with zf.open(matched_file) as f:
-            #             data = json.load(f)
+                yield batch_name, buffer
 
-            #             data["_metadata"] = {
-            #                 "source_system" : "edgar_sec_companyfacts",
-            #                 "extracted_at" : datetime.now(timezone.utc).isoformat(),
-            #                 "source_uri" : Path(matched_file.filename).name
-            #             }
+                buffer = io.BytesIO()
+                gz_file = gzip.GzipFile(fileobj=buffer, mode="wb")
 
-            #             gz_file.write(json.dumps(data, separators=(",", ":")) + "\n")
-            # finally:
-            #     if gz_file:
-            #         gz_file.close()
+        # Since total # of files % files_per_batch may not always be 0
+        if files_in_batch > 0:
+            gz_file.close()
+            buffer.seek(0)
+            batch_name = f"batch_{batch_num:04d}.jsonl.gz"
+            yield batch_name, buffer
+        else:
+            gz_file.close()
+            buffer.close()
 
     def _pad_ciks(self, ciks: list[str]) -> list[str]:
         """Pads specified ciks to match "CIK{cik:0>10} expected format."

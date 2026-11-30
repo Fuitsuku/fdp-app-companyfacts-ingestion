@@ -9,6 +9,7 @@ pandas = "*"
 dotenv = "*"
 google-cloud-storage = "*"
 httpx = "*"
+stream-unzip = "*"
 
 [dev-packages]
 

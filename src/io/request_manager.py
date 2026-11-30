@@ -4,7 +4,7 @@ from pathlib import Path
 from datetime import datetime
 
 class CompanyFactsManager():
-    bulk_url = 'http://www.sec.gov/Archives/edgar/daily-index/xbrl/companyfacts.zip' # Updated nightly
+    bulk_url = 'https://www.sec.gov/Archives/edgar/daily-index/xbrl/companyfacts.zip' # Updated nightly
     daily_index_url = 'https://www.sec.gov/Archives/edgar/daily-index/'
     chunk_size = 8 * 1024 * 1024 # TODO: revisit on what a good chunk size is
 
@@ -18,15 +18,15 @@ class CompanyFactsManager():
     def get_bulk_companyfacts(self) -> Iterator[bytes]:
         """Fetches SEC EDGAR company facts history for all companies.
         Args:
-            save_path str: Path to where the company fact zip should be saved.
+            None.
         Returns:
-            bool: Fetch status.
+            Iterator[bytes]: Stream of zipped json file chunks.
         
         """
         with self.client.stream("GET", self.bulk_url) as response:
             if response.status_code in (403, 404):
                 print(f"{response.status_code} Status Code: Weekend or Federal Holiday")
-                return False # Weekend or federal holiday
+                return # Weekend or federal holiday
             response.raise_for_status()
 
             for chunk in response.iter_bytes(chunk_size=self.chunk_size):
@@ -35,7 +35,8 @@ class CompanyFactsManager():
     def get_daily_index(self, output_dir: str, daily_index_name: str) -> bool:
         """Fetches SEC EDGAR .idx of all forms filed today.
         Args:
-            save_path str: Path to where the daily index .idx dump should be saved.
+            output_dir str: Dir to where temporary files are stored during pipeline execution.
+            daily_index_name str: File name + file extension for where the daily index data is stored.
         Returns:
             bool: Fetch status.
         """
@@ -43,16 +44,16 @@ class CompanyFactsManager():
         out_path.mkdir(parents=True, exist_ok=True)
         
         url = self.daily_index_url + self._get_daily_index_extension()
-        response = self.session.get(url)
+        response = self.client.get(url)
 
-        with self.client.get(url, stream=True) as response:
+        with self.client.stream("GET", url=url) as response:
             if response.status_code in (403, 404):
                 print(f"{response.status_code} Status Code: No changes found today")
                 return False # No changes found today
             response.raise_for_status()
 
             with open(out_path / daily_index_name, "wb") as out_file:
-                out_file.write(response.content)
+                out_file.write(response.read())
 
         return True
     
@@ -60,4 +61,4 @@ class CompanyFactsManager():
         """Returns date extension for daily-index endpoint
         """
 
-        return f"{self.today.year}/QTR{self.quarter}/crawler.{self.today.year}{self.today.month}{self.today.day - 1}.idx"
+        return f"{self.today.year}/QTR{self.quarter}/crawler.{self.today.year}{self.today.month}{self.today.day}.idx"
