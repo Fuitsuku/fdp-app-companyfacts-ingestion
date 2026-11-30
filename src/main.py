@@ -34,7 +34,7 @@ def main():
     if len(companyfacts_entries) == 0:
         print("Backfill mode: Loading all CIKs.")
         
-        ciks = ["320193"]
+        ciks = []
     else:
         print("Incremental mode: Pulling daily index to determine CIK delta.")
 
