@@ -1,6 +1,7 @@
 import os
 from dotenv import load_dotenv
 from datetime import datetime
+from zoneinfo import ZoneInfo
 from src.io.request_manager import CompanyFactsManager
 from src.logic.bulk_processor import BulkProcessor
 from src.io.file_manager import CloudStorageManager
@@ -16,7 +17,6 @@ def load_environment_variables() -> dict:
 
     return {
         "user_agent"       : os.getenv("USER_AGENT"),
-        "bulk_name"        : os.getenv("ZIPPED_BULK_NAME"),
         "daily_index_name" : os.getenv("DAILY_INDEX_NAME"),
         "output_dir"       : os.getenv("OUTPUT_DIR"),
         "bucket_name"      : os.getenv("BUCKET_NAME"),
@@ -25,7 +25,7 @@ def load_environment_variables() -> dict:
 
 def main():
     env_vars = load_environment_variables()
-    today = datetime.today()
+    today = datetime.now(ZoneInfo("America/New_York")).date()
     request_manager = CompanyFactsManager(user_agent=env_vars["user_agent"], today=today)
     bulk_processor = BulkProcessor()
     file_manager = CloudStorageManager(project_id=env_vars["project_id"], bucket=env_vars["bucket_name"])

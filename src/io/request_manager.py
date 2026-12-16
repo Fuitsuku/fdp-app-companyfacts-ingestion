@@ -60,5 +60,7 @@ class CompanyFactsManager():
     def _get_daily_index_extension(self) -> str:
         """Returns date extension for daily-index endpoint
         """
+        output = f"{self.today.year}/QTR{self.quarter}/crawler.{self.today.year}{self.today.month}{self.today.day}.idx"
+        print(f"daily index extension generated: {output}")
 
-        return f"{self.today.year}/QTR{self.quarter}/crawler.{self.today.year}{self.today.month}{self.today.day}.idx"
+        return output
